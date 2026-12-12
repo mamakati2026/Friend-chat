@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Friend Chat</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-hover: #16a34a;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .app {
+      width: 100%;
+      max-width: 720px;
+      background: var(--panel);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .header {
+      padding: 16px 20px;
+      background: #131c31;
+      border-bottom: 1px solid var(--panel-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .title {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+    input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--panel-2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input:focus { border-color: var(--blue); }
+    button {
+      background: var(--accent);
+      color: #052e16;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 15px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.92rem;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    button.secondary:hover { background: #475569; }
+    .messages {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 380px;
+      max-height: 65vh;
+    }
+    .line {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      line-height: 1.45;
+      word-wrap: break-word;
+    }
+    .line.me {
+      align-self: flex-end;
+      background: #15803d;
+      color: #ffffff;
+    }
+    .line.other {
+      align-self: flex-start;
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    .bottom {
+      padding: 14px 20px;
+      background: #131c31;
+      border-top: 1px solid var(--panel-2);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    #nameInput { width: 150px; }
+    #msgInput { flex: 1 1 220px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title">Friend Chat</div>
+      <button class="secondary" onclick="saveChatTxt()">chat.txt</button>
+    </div>
+
+    <div id="messages" class="messages"></div>
+
+    <div class="bottom">
+      <input id="nameInput" type="text" placeholder="Név" onchange="saveNameCookie()" />
+      <input id="msgInput" type="text" placeholder="Írj valamit..." onkeydown="if(event.key==='Enter') sendMessage()" />
+      <button onclick="sendMessage()">Küldés</button>
+    </div>
+  </div>
+
+  <script>
+    const FIXED_ROOM = "friend-chat-kozos-szoba";
+    let peer = null;
+    let connections = [];
+    let myName = "";
+    let chatTxtLines = [];
+
+    function setCookie(name, value, days = 30) {
+      const expires = new Date(Date.now() + days * 864e5).toUTCString();
+      document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+    }
+
+    function getCookie(name) {
+      const target = encodeURIComponent(name) + "=";
+      for (const raw of document.cookie.split(";")) {
+        const part = raw.trim();
+        if (part.indexOf(target) === 0) {
+          return decodeURIComponent(part.substring(target.length));
+        }
+      }
+      return "";
+    }
+
+    function saveNameCookie() {
+      myName = document.getElementById("nameInput").value.trim();
+      setCookie("friendchat_name", myName, 30);
+    }
+
+    function buildFormattedEntry(sender, text) {
+      return `(${sender})>>(${text})`;
+    }
+
+    function extractDisplayText(entry) {
+      const match = entry.match(/^\(.*?\)>>\((.*)\)$/);
+      return match ? match[1] : entry;
+    }
+
+    function isEntryFromMe(entry) {
+      const active = document.getElementById("nameInput").value.trim() || myName;
+      if (!active) return false;
+      const match = entry.match(/^\((.*?)\)>>\((.*)\)$/);
+      return match ? match[1] === active : false;
+    }
+
+    function showOnlyText(entry, isMe) {
+      chatTxtLines.push(entry);
+      const box = document.getElementById("messages");
+      const div = document.createElement("div");
+      div.className = "line " + (isMe ? "me" : "other");
+      div.textContent = extractDisplayText(entry);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function readBackgroundChatTxt() {
+      try {
+        const res = await fetch("chat.txt?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) return;
+        const raw = await res.text();
+        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        for (const line of lines) {
+          if (!chatTxtLines.includes(line)) {
+            showOnlyText(line, isEntryFromMe(line));
+          }
+        }
+      } catch (_) {
+        // Háttérbeli ellenőrzés hiba nélkül átugorva, ha még nincs chat.txt
+      }
+    }
+
+    function saveChatTxt() {
+      const blob = new Blob([chatTxtLines.join("\n")], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "chat.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function attachConnection(conn) {
+      if (connections.some(c => c.peer === conn.peer)) return;
+      connections.push(conn);
+
+      conn.on("data", (data) => {
+        if (data && data.type === "entry" && typeof data.entry === "string") {
+          showOnlyText(data.entry, false);
+        }
+      });
+
+      conn.on("close", () => {
+        connections = connections.filter(c => c.peer !== conn.peer);
+      });
+    }
+
+    function initBackgroundConnection() {
+      peer = new Peer(FIXED_ROOM);
+
+      peer.on("connection", (incoming) => {
+        attachConnection(incoming);
+      });
+
+      peer.on("error", (err) => {
+        if (err.type === "unavailable-id") {
+          const client = new Peer();
+          peer = client;
+
+          client.on("open", () => {
+            const conn = client.connect(FIXED_ROOM);
+            attachConnection(conn);
+          });
+
+          client.on("connection", (incoming) => {
+            attachConnection(incoming);
+          });
+        }
+      });
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("msgInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      saveNameCookie();
+      const sender = myName || "Barát";
+      const formattedEntry = buildFormattedEntry(sender, text);
+
+      showOnlyText(formattedEntry, true);
+
+      connections.forEach(conn => {
+        if (conn.open) {
+          conn.send({ type: "entry", entry: formattedEntry });
+        }
+      });
+
+      input.value = "";
+      input.focus();
+    }
+
+    const savedName = getCookie("friendchat_name");
+    if (savedName) {
+      myName = savedName;
+      document.getElementById("nameInput").value = savedName;
+    }
+
+    readBackgroundChatTxt();
+    setInterval(readBackgroundChatTxt, 4000);
+    initBackgroundConnection();
+  </script>
+</body>
+</html>
