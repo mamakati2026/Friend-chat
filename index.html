@@ -15,6 +15,8 @@
       --accent: #22c55e;
       --accent-hover: #16a34a;
       --blue: #38bdf8;
+      --warn: #fbbf24;
+      --err: #f87171;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -68,6 +70,15 @@
       color: var(--blue);
       font-weight: 600;
       min-height: 1.2em;
+    }
+    .sync-status {
+      font-size: 0.82rem;
+      color: var(--warn);
+      font-weight: 600;
+      min-height: 1.2em;
+    }
+    .sync-status.error {
+      color: var(--err);
     }
     input {
       background: var(--bg);
@@ -153,6 +164,7 @@
       <div class="header-left">
         <div class="title">Friend Chat</div>
         <div id="fetchStatus" class="fetch-status"></div>
+        <div id="syncStatus" class="sync-status"></div>
       </div>
       <button class="secondary" onclick="saveChatTxt()">chat.txt</button>
     </div>
@@ -184,6 +196,12 @@
     let myName = "";
     let chatTxtLines = [];
     let isFetchingChat = false;
+
+    function setSyncStatus(text, isError = false) {
+      const el = document.getElementById("syncStatus");
+      el.textContent = text;
+      el.classList.toggle("error", isError);
+    }
 
     function setCookie(name, value, days = 30) {
       const expires = new Date(Date.now() + days * 864e5).toUTCString();
@@ -262,15 +280,30 @@
 
     async function syncChatTxtToGitHub() {
       const relayUrl = getRelayUrl();
-      if (!relayUrl) return;
+      if (!relayUrl) {
+        setSyncStatus("hiányzó relay URL", true);
+        return;
+      }
+
+      setSyncStatus("mentés...");
       try {
-        await fetch(relayUrl, {
+        const res = await fetch(relayUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ content: chatTxtLines.join("\n") })
         });
+        if (!res.ok) {
+          setSyncStatus("mentési hiba (" + res.status + ")", true);
+          return;
+        }
+        setSyncStatus("mentve");
+        setTimeout(() => {
+          if (document.getElementById("syncStatus").textContent === "mentve") {
+            setSyncStatus("");
+          }
+        }, 2000);
       } catch (_) {
-        // Háttérbeli szinkronizálás
+        setSyncStatus("mentési hiba", true);
       }
     }
 
@@ -284,6 +317,14 @@
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+    }
+
+    function connectToRoomHost(client) {
+      const conn = client.connect(FIXED_ROOM, { reliable: true });
+      conn.on("open", () => {
+        attachConnection(conn);
+      });
+      attachConnection(conn);
     }
 
     function attachConnection(conn) {
@@ -305,6 +346,10 @@
     }
 
     function initBackgroundConnection() {
+      if (peer) {
+        try { peer.destroy(); } catch (_) {}
+      }
+
       peer = new Peer(FIXED_ROOM);
 
       peer.on("connection", (incoming) => {
@@ -317,8 +362,7 @@
           peer = client;
 
           client.on("open", () => {
-            const conn = client.connect(FIXED_ROOM);
-            attachConnection(conn);
+            connectToRoomHost(client);
           });
 
           client.on("connection", (incoming) => {
