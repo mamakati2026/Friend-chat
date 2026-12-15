@@ -17,30 +17,34 @@
       --blue: #38bdf8;
     }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
+      padding: 0;
+      height: 100%;
       font-family: "Segoe UI", Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
+    }
+    body {
       display: flex;
       justify-content: center;
-      min-height: 100vh;
+      align-items: center;
       padding: 16px;
+      overflow: hidden;
     }
     .app {
       width: 100%;
       max-width: 720px;
+      height: 100%;
+      max-height: 820px;
       background: var(--panel);
       border-radius: 16px;
-      display: flex;
-      flex-direction: column;
-      height: calc(100vh - 32px);
-      min-height: 460px;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
       overflow: hidden;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
     .header {
-      flex-shrink: 0;
       padding: 16px 20px;
       background: #131c31;
       border-bottom: 1px solid var(--panel-2);
@@ -92,14 +96,26 @@
     }
     button.secondary:hover { background: #475569; }
     .messages {
-      flex: 1 1 auto;
+      height: 100%;
       min-height: 0;
       padding: 20px;
-      overflow-y: auto;
+      overflow-y: scroll;
       overscroll-behavior: contain;
       display: flex;
       flex-direction: column;
       gap: 10px;
+      scrollbar-width: thin;
+      scrollbar-color: #64748b #0f172a;
+    }
+    .messages::-webkit-scrollbar {
+      width: 10px;
+    }
+    .messages::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .messages::-webkit-scrollbar-thumb {
+      background: #64748b;
+      border-radius: 6px;
     }
     .line {
       flex-shrink: 0;
@@ -120,7 +136,6 @@
       color: var(--text);
     }
     .bottom {
-      flex-shrink: 0;
       padding: 14px 20px;
       background: #131c31;
       border-top: 1px solid var(--panel-2);
