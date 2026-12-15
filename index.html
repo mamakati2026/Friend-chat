@@ -133,6 +133,17 @@
 
   <script>
     const FIXED_ROOM = "friend-chat-kozos-szoba";
+    const RELAY_B64 = "aHR0cHM6Ly9mcmllbmRjaGF0LXJlbGF5Lm1hbWFrYXRpMjAyNi53b3JrZXJzLmRldg==";
+
+    function getRelayUrl() {
+      if (!RELAY_B64) return "";
+      try {
+        return atob(RELAY_B64.trim());
+      } catch (_) {
+        return "";
+      }
+    }
+
     let peer = null;
     let connections = [];
     let myName = "";
@@ -197,7 +208,21 @@
           }
         }
       } catch (_) {
-        // Háttérbeli ellenőrzés hiba nélkül átugorva, ha még nincs chat.txt
+        // Háttérben fut, ha még nincs chat.txt, csendben átugorja
+      }
+    }
+
+    async function syncChatTxtToGitHub() {
+      const relayUrl = getRelayUrl();
+      if (!relayUrl) return;
+      try {
+        await fetch(relayUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: chatTxtLines.join("\n") })
+        });
+      } catch (_) {
+        // Háttérbeli szinkronizálás
       }
     }
 
@@ -219,7 +244,10 @@
 
       conn.on("data", (data) => {
         if (data && data.type === "entry" && typeof data.entry === "string") {
-          showOnlyText(data.entry, false);
+          if (!chatTxtLines.includes(data.entry)) {
+            showOnlyText(data.entry, false);
+            syncChatTxtToGitHub();
+          }
         }
       });
 
@@ -262,6 +290,7 @@
       const formattedEntry = buildFormattedEntry(sender, text);
 
       showOnlyText(formattedEntry, true);
+      syncChatTxtToGitHub();
 
       connections.forEach(conn => {
         if (conn.open) {
